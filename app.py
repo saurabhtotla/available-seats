@@ -4,7 +4,7 @@ from datetime import datetime
 import pandas as pd
 import html as html_lib
 
-st.set_page_config(page_title="Library Seat Manager", page_icon="📚", layout="wide")
+st.set_page_config(page_title="Dnyansagar Abhyasika Seat Manager", page_icon="📚", layout="wide")
 
 def get_supabase() -> Client:
     return create_client(
@@ -20,6 +20,11 @@ def get_seats():
 
 def get_assignments():
     result = db.table("seat_assignments").select("seat_number,student_name").lte("seat_number", 67).order("seat_number").execute()
+    return result.data or []
+
+def get_student_master():
+    # Names are synced daily from the other student application.
+    result = db.table("student_master").select("student_id,student_name").order("student_name").execute()
     return result.data or []
 
 def save_seat(seat_number: int, status: str, student_name: str):
@@ -72,6 +77,7 @@ def admin_page():
         initialize_seats()
         seats = get_seats()
         assignments = get_assignments()
+        student_master = get_student_master()
     except Exception as e:
         st.error("Database connection failed. Check your Supabase setup and secrets.")
         st.exception(e)
@@ -98,7 +104,25 @@ def admin_page():
             "Seat status", status_options,
             index=status_options.index(current_status) if current_status in status_options else 0
         )
-        student_name = st.text_input("Student name (admin only)", value=current_name)
+        student_names = sorted({
+            str(row.get("student_name", "")).strip()
+            for row in student_master
+            if str(row.get("student_name", "")).strip()
+        }, key=str.casefold)
+
+        # Keep the currently assigned name selectable even if it is no longer in the daily master list.
+        student_options = [""]
+        if current_name and current_name not in student_names:
+            student_options.append(current_name)
+        student_options.extend(name for name in student_names if name not in student_options)
+
+        current_name_index = student_options.index(current_name) if current_name in student_options else 0
+        student_name = st.selectbox(
+            "Student name (from synced student list)",
+            options=student_options,
+            index=current_name_index,
+            help="Start typing a student name to search the daily-synced student_master list. Leave blank for no student."
+        )
         save_clicked = st.form_submit_button("Save changes", type="primary")
 
     if save_clicked:
@@ -131,7 +155,7 @@ def admin_page():
     st.dataframe(df, use_container_width=True, hide_index=True)
 
 def student_page():
-    st.title("📚 Library Seat Availability")
+    st.title("📚 Abhyasika Seat Availability")
     st.caption("Green = available · Red = occupied · Gray = blocked")
     if st.button("Refresh availability"):
         st.rerun()
@@ -153,13 +177,13 @@ def student_page():
     c2.metric("Occupied", occupied)
     c3.metric("Blocked", blocked)
 
-    # Actual room layout from the user's updated drawing (67 seats).
-    # Grid coordinates follow the spreadsheet: 15 columns x 12 rows.
+    # Actual room layout from the user's supplied drawing (67 seats).
+    # Grid coordinates follow the drawing: 19 columns x 16 rows.
     st.markdown("""
     <style>
     .room-scroll {width:100%; overflow-x:auto; padding:6px 2px 12px;}
-    .room-map {display:grid; grid-template-columns:repeat(15,minmax(34px,1fr));
-       grid-template-rows:repeat(16,38px); gap:4px; min-width:590px;
+    .room-map {display:grid; grid-template-columns:repeat(19,minmax(34px,1fr));
+       grid-template-rows:repeat(16,38px); gap:4px; min-width:760px;
        position:relative; padding:8px; border:1px solid #dbe3ea; border-radius:14px;
        background:#f8fafc;}
     .room-seat {display:flex; flex-direction:column; align-items:center; justify-content:center;
@@ -172,12 +196,14 @@ def student_page():
     .available {background:#16a34a;}
     .occupied {background:#dc2626;}
     .blocked {background:#64748b;}
-    .room-entrance {grid-column:14; grid-row:14 / span 3; display:flex;
+    .room-entrance {grid-column:16; grid-row:8 / span 6; display:flex;
        align-items:center; justify-content:center; font-size:14px; font-weight:900;
        line-height:1.1; letter-spacing:.6px; writing-mode:vertical-rl;
-       transform:rotate(180deg); color:#075985; background:#dbeafe;
-       border:2px solid #60a5fa; border-radius:8px; padding:6px;
-       width:44px; max-width:44px; justify-self:center; align-self:stretch;}
+       transform:rotate(180deg); color:#ffffff; background:#155e75;
+       border:2px solid #0f172a; border-radius:0;
+       padding:4px; width:100%; max-width:100%; box-sizing:border-box;
+       justify-self:stretch; align-self:stretch;
+       clip-path:polygon(50% 0,100% 18%,76% 18%,76% 100%,24% 100%,24% 18%,0 18%);}
     .room-front {grid-column:1 / -1; grid-row:1; text-align:center;
        font-size:11px; color:#475569; font-weight:600; align-self:center;}
     @media(max-width:600px){.room-map{grid-template-rows:repeat(16,34px);gap:3px}}
@@ -188,33 +214,33 @@ def student_page():
     # Columns/rows are 1-based. The aisle/entrance gap is intentionally compact.
     seat_positions = [
         # Top block: 1-15, then 30-16
-        *[(n, n, 2) for n in range(1, 16)],
-        *[(31 - n, n, 3) for n in range(1, 16)],
+        *[(n, n + 2, 2) for n in range(1, 16)],
+        *[(31 - n, n + 2, 3) for n in range(1, 16)],
 
         # Seats 31-33 and 34-36
-        (31, 3, 5), (32, 4, 5), (33, 5, 5),
-        (34, 8, 5), (35, 9, 5), (36, 10, 5),
+        (31, 5, 5), (32, 6, 5), (33, 7, 5),
+        (34, 10, 5), (35, 11, 5), (36, 12, 5),
 
         # Right-side vertical seats
-        (67, 15, 6), (66, 15, 7), (65, 15, 8),
+        (67, 17, 6), (66, 17, 7), (65, 17, 8),
 
-        # Upper middle block
-        (44, 3, 9), (43, 4, 9), (42, 5, 9),
-        (41, 8, 9), (40, 9, 9), (39, 10, 9),
-        (38, 11, 9), (37, 12, 9),
+        # Upper middle block (matches the supplied seat-layout screenshot)
+        (44, 5, 8), (43, 6, 8), (42, 7, 8),
+        (41, 10, 8), (40, 11, 8), (39, 12, 8),
+        (38, 13, 8), (37, 14, 8),
 
-        # Row below: 51 through 45, left to right
-        (51, 1, 10), (50, 2, 10), (49, 3, 10),
-        (48, 4, 10), (47, 5, 10), (46, 6, 10), (45, 7, 10),
+        # Row below: 51-48 on the left, 47-45 beside them
+        (51, 1, 9), (50, 2, 9), (49, 3, 9), (48, 4, 9),
+        (47, 5, 9), (46, 6, 9), (45, 7, 9),
 
         # Bottom block: 52-56 and 62-64
-        (52, 1, 13), (53, 2, 13), (54, 3, 13),
-        (55, 4, 13), (56, 5, 13),
-        (62, 6, 13), (63, 7, 13), (64, 8, 13),
+        (52, 1, 12), (53, 2, 12), (54, 3, 12),
+        (55, 4, 12), (56, 5, 12),
+        (62, 8, 12), (63, 9, 12), (64, 10, 12),
 
         # Bottom row: 61-57, left to right
-        (61, 1, 14), (60, 2, 14), (59, 3, 14),
-        (58, 4, 14), (57, 5, 14),
+        (61, 1, 13), (60, 2, 13), (59, 3, 13),
+        (58, 4, 13), (57, 5, 13),
     ]
     html = ['<div class="room-scroll"><div class="room-map">']
     html.append('<div class="room-front">FRONT / BOARD</div>')
