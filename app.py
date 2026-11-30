@@ -2,6 +2,7 @@ import streamlit as st
 from supabase import create_client, Client
 from datetime import datetime
 import pandas as pd
+import html as html_lib
 
 st.set_page_config(page_title="Library Seat Manager", page_icon="📚", layout="wide")
 
@@ -14,11 +15,11 @@ def get_supabase() -> Client:
 db = get_supabase()
 
 def get_seats():
-    result = db.table("seat_status").select("seat_number,status").order("seat_number").execute()
+    result = db.table("seat_status").select("seat_number,status").lte("seat_number", 67).order("seat_number").execute()
     return result.data or []
 
 def get_assignments():
-    result = db.table("seat_assignments").select("seat_number,student_name").order("seat_number").execute()
+    result = db.table("seat_assignments").select("seat_number,student_name").lte("seat_number", 67).order("seat_number").execute()
     return result.data or []
 
 def save_seat(seat_number: int, status: str, student_name: str):
@@ -38,7 +39,7 @@ def save_seat(seat_number: int, status: str, student_name: str):
 
 def initialize_seats():
     existing = {int(x["seat_number"]) for x in get_seats()}
-    missing = [n for n in range(1, 71) if n not in existing]
+    missing = [n for n in range(1, 68) if n not in existing]
     if missing:
         db.table("seat_status").insert(
             [{"seat_number": n, "status": "Available"} for n in missing]
@@ -81,7 +82,7 @@ def admin_page():
 
     occupied = sum(1 for s in seats if s["status"] == "Occupied")
     blocked = sum(1 for s in seats if s["status"] == "Blocked")
-    available = 70 - occupied - blocked
+    available = 67 - occupied - blocked
     m1, m2, m3 = st.columns(3)
     m1.metric("Available", available)
     m2.metric("Occupied", occupied)
@@ -89,7 +90,7 @@ def admin_page():
 
     st.subheader("Update a seat")
     with st.form("update_seat"):
-        seat_no = st.selectbox("Seat number", list(range(1, 71)))
+        seat_no = st.selectbox("Seat number", list(range(1, 68)))
         current_status = status_map.get(seat_no, "Available")
         current_name = assignment_map.get(seat_no, "")
         status_options = ["Available", "Occupied", "Blocked"]
@@ -114,7 +115,7 @@ def admin_page():
 
     st.subheader("All seats (admin view)")
     rows = []
-    for n in range(1, 71):
+    for n in range(1, 68):
         rows.append({
             "Seat": f"{n:02d}",
             "Status": status_map.get(n, "Available"),
@@ -137,12 +138,14 @@ def student_page():
     try:
         initialize_seats()
         seats = get_seats()
+        assignments = get_assignments()
     except Exception:
         st.error("Seat availability is temporarily unavailable. Please try again.")
         return
 
     status_map = {int(s["seat_number"]): s["status"] for s in seats}
-    available = sum(1 for n in range(1, 71) if status_map.get(n, "Available") == "Available")
+    assignment_map = {int(a["seat_number"]): a["student_name"] for a in assignments}
+    available = sum(1 for n in range(1, 68) if status_map.get(n, "Available") == "Available")
     occupied = sum(1 for s in seats if s["status"] == "Occupied")
     blocked = sum(1 for s in seats if s["status"] == "Blocked")
     c1, c2, c3 = st.columns(3)
@@ -150,29 +153,89 @@ def student_page():
     c2.metric("Occupied", occupied)
     c3.metric("Blocked", blocked)
 
-    # This page queries only seat_status, which has no student-name column.
+    # Actual room layout from the user's updated drawing (67 seats).
+    # Grid coordinates follow the spreadsheet: 15 columns x 12 rows.
     st.markdown("""
     <style>
-    .seat-grid {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;}
-    .seat {padding:13px 4px;border-radius:9px;text-align:center;color:white;
-           font-weight:700;font-size:15px;}
+    .room-scroll {width:100%; overflow-x:auto; padding:6px 2px 12px;}
+    .room-map {display:grid; grid-template-columns:repeat(15,minmax(34px,1fr));
+       grid-template-rows:repeat(16,38px); gap:4px; min-width:590px;
+       position:relative; padding:8px; border:1px solid #dbe3ea; border-radius:14px;
+       background:#f8fafc;}
+    .room-seat {display:flex; flex-direction:column; align-items:center; justify-content:center;
+       gap:1px; border-radius:7px; color:white; font-weight:700; font-size:13px;
+       line-height:1.05; padding:2px 3px; min-width:0; overflow:hidden;
+       box-shadow:0 1px 2px rgba(15,23,42,.12);}
+    .seat-number {font-size:13px; font-weight:800;}
+    .seat-name {font-size:10px; font-weight:600; line-height:1.05;
+       text-align:center; max-width:100%; overflow-wrap:anywhere; white-space:normal;}
     .available {background:#16a34a;}
     .occupied {background:#dc2626;}
     .blocked {background:#64748b;}
-    @media(max-width:600px){.seat-grid{grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
-      .seat{padding:11px 2px;font-size:13px}}
+    .room-entrance {grid-column:14; grid-row:14 / span 3; display:flex;
+       align-items:center; justify-content:center; font-size:14px; font-weight:900;
+       line-height:1.1; letter-spacing:.6px; writing-mode:vertical-rl;
+       transform:rotate(180deg); color:#075985; background:#dbeafe;
+       border:2px solid #60a5fa; border-radius:8px; padding:6px;
+       width:44px; max-width:44px; justify-self:center; align-self:stretch;}
+    .room-front {grid-column:1 / -1; grid-row:1; text-align:center;
+       font-size:11px; color:#475569; font-weight:600; align-self:center;}
+    @media(max-width:600px){.room-map{grid-template-rows:repeat(16,34px);gap:3px}}
     </style>
     """, unsafe_allow_html=True)
-    html = ['<div class="seat-grid">']
-    for n in range(1, 71):
+
+    # Spreadsheet seat positions, represented as (seat number, grid column, grid row).
+    # Columns/rows are 1-based. The aisle/entrance gap is intentionally compact.
+    seat_positions = [
+        # Top block: 1-15, then 30-16
+        *[(n, n, 2) for n in range(1, 16)],
+        *[(31 - n, n, 3) for n in range(1, 16)],
+
+        # Seats 31-33 and 34-36
+        (31, 3, 5), (32, 4, 5), (33, 5, 5),
+        (34, 8, 5), (35, 9, 5), (36, 10, 5),
+
+        # Right-side vertical seats
+        (67, 15, 6), (66, 15, 7), (65, 15, 8),
+
+        # Upper middle block
+        (44, 3, 9), (43, 4, 9), (42, 5, 9),
+        (41, 8, 9), (40, 9, 9), (39, 10, 9),
+        (38, 11, 9), (37, 12, 9),
+
+        # Row below: 51 through 45, left to right
+        (51, 1, 10), (50, 2, 10), (49, 3, 10),
+        (48, 4, 10), (47, 5, 10), (46, 6, 10), (45, 7, 10),
+
+        # Bottom block: 52-56 and 62-64
+        (52, 1, 13), (53, 2, 13), (54, 3, 13),
+        (55, 4, 13), (56, 5, 13),
+        (62, 6, 13), (63, 7, 13), (64, 8, 13),
+
+        # Bottom row: 61-57, left to right
+        (61, 1, 14), (60, 2, 14), (59, 3, 14),
+        (58, 4, 14), (57, 5, 14),
+    ]
+    html = ['<div class="room-scroll"><div class="room-map">']
+    html.append('<div class="room-front">FRONT / BOARD</div>')
+    for n, col, row in seat_positions:
         status = status_map.get(n, "Available")
         css = {"Available": "available", "Occupied": "occupied", "Blocked": "blocked"}.get(status, "available")
-        label = {"Available": "Free", "Occupied": "Taken", "Blocked": "Blocked"}.get(status, "Free")
-        html.append(f'<div class="seat {css}" title="{label}">Seat {n:02d}</div>')
-    html.append("</div>")
+        label = {"Available": "Available", "Occupied": "Occupied", "Blocked": "Blocked"}.get(status, "Available")
+        student_name = str(assignment_map.get(n, "") or "").strip()
+        safe_name = html_lib.escape(student_name)
+        seat_content = f'<span class="seat-number">{n:02d}</span>'
+        if status == "Occupied" and safe_name:
+            seat_content += f'<span class="seat-name">{safe_name}</span>'
+        html.append(
+            f'<div class="room-seat {css}" style="grid-column:{col};grid-row:{row}" '
+            f'title="Seat {n:02d} — {label}">{seat_content}</div>'
+        )
+    html.append('<div class="room-entrance">ENTRANCE</div>')
+    html.append("</div></div>")
     st.markdown("".join(html), unsafe_allow_html=True)
 
-    st.caption("Seat colors show availability only. Student names are not displayed.")
+    st.caption("Occupied seats display the assigned student name. These names are visible to anyone viewing this page.")
 
 st.sidebar.title("Library")
 page = st.sidebar.radio("Open page", ["Seat Availability", "Admin"])
