@@ -4,7 +4,7 @@ from datetime import datetime
 import pandas as pd
 import html as html_lib
 
-st.set_page_config(page_title="Dnyansagar Abhyasika Seat Manager", page_icon="📚", layout="wide")
+st.set_page_config(page_title="Library Seat Manager", page_icon="📚", layout="wide")
 
 def get_supabase() -> Client:
     return create_client(
@@ -155,7 +155,7 @@ def admin_page():
     st.dataframe(df, use_container_width=True, hide_index=True)
 
 def student_page():
-    st.title("📚 Abhyasika Seat Availability")
+    st.title("📚 Library Seat Availability")
     st.caption("Green = available · Red = occupied · Gray = blocked")
     if st.button("Refresh availability"):
         st.rerun()
@@ -181,18 +181,22 @@ def student_page():
     # Grid coordinates follow the drawing: 19 columns x 16 rows.
     st.markdown("""
     <style>
-    .room-scroll {width:100%; overflow-x:auto; padding:6px 2px 12px;}
-    .room-map {display:grid; grid-template-columns:repeat(19,minmax(34px,1fr));
-       grid-template-rows:repeat(16,38px); gap:4px; min-width:760px;
-       position:relative; padding:8px; border:1px solid #dbe3ea; border-radius:14px;
-       background:#f8fafc;}
+    .room-scroll {width:100%; max-width:100%; overflow-x:auto; overflow-y:hidden;
+       -webkit-overflow-scrolling:touch; padding:8px 2px 16px; box-sizing:border-box;}
+    .room-map {display:grid; grid-template-columns:repeat(19,minmax(48px,1fr));
+       grid-template-rows:repeat(16,58px); gap:5px; min-width:1020px;
+       position:relative; padding:10px; border:1px solid #cbd5e1; border-radius:14px;
+       background:#f8fafc; box-sizing:border-box;}
     .room-seat {display:flex; flex-direction:column; align-items:center; justify-content:center;
-       gap:1px; border-radius:7px; color:white; font-weight:700; font-size:13px;
-       line-height:1.05; padding:2px 3px; min-width:0; overflow:hidden;
-       box-shadow:0 1px 2px rgba(15,23,42,.12);}
-    .seat-number {font-size:13px; font-weight:800;}
-    .seat-name {font-size:10px; font-weight:600; line-height:1.05;
-       text-align:center; max-width:100%; overflow-wrap:anywhere; white-space:normal;}
+       gap:3px; border-radius:9px; color:white; font-weight:700; font-size:14px;
+       line-height:1.1; padding:4px 5px; min-width:0; min-height:0;
+       overflow:hidden; box-sizing:border-box; text-align:center;
+       box-shadow:0 2px 4px rgba(15,23,42,.18); border:1px solid rgba(255,255,255,.22);}
+    .seat-number {font-size:15px; font-weight:900; flex:0 0 auto;}
+    .seat-name {font-size:11px; font-weight:650; line-height:1.15;
+       text-align:center; width:100%; max-width:100%; overflow-wrap:anywhere;
+       white-space:normal; display:-webkit-box; -webkit-box-orient:vertical;
+       -webkit-line-clamp:3; overflow:hidden;}
     .available {background:#16a34a;}
     .occupied {background:#dc2626;}
     .blocked {background:#64748b;}
@@ -206,7 +210,16 @@ def student_page():
        clip-path:polygon(50% 0,100% 18%,76% 18%,76% 100%,24% 100%,24% 18%,0 18%);}
     .room-front {grid-column:1 / -1; grid-row:1; text-align:center;
        font-size:11px; color:#475569; font-weight:600; align-self:center;}
-    @media(max-width:600px){.room-map{grid-template-rows:repeat(16,34px);gap:3px}}
+    @media(max-width:600px){
+       .room-map {grid-template-columns:repeat(19,64px);
+          grid-template-rows:repeat(16,72px); gap:5px; min-width:1320px;
+          padding:10px;}
+       .room-seat {border-radius:10px; padding:5px 4px;}
+       .seat-number {font-size:16px;}
+       .seat-name {font-size:12px; line-height:1.15; -webkit-line-clamp:3;}
+       .room-front {font-size:14px;}
+       .room-entrance {font-size:16px;}
+    }
     </style>
     """, unsafe_allow_html=True)
 
@@ -260,6 +273,7 @@ def student_page():
     html.append('<div class="room-entrance">ENTRANCE</div>')
     html.append("</div></div>")
     st.markdown("".join(html), unsafe_allow_html=True)
+    st.caption("On mobile, swipe the seat map left or right to view all seats.")
 
     st.caption("Occupied seats display the assigned student name. These names are visible to anyone viewing this page.")
 
