@@ -317,6 +317,11 @@ def student_page():
 
     st.caption("Occupied seats display the assigned student name. These names are visible to anyone viewing this page.")
 
+    # Show the actual physical layout of the Abhyasika at the bottom of the public page.
+    st.subheader("Actual Abhyasika Layout")
+    st.image("abhyasika_actual_layout.png", caption="Actual seating layout of Dnyansagar Abhyasika", use_container_width=True)
+
+
 st.sidebar.title("Library")
 page = st.sidebar.radio("Open page", ["Seat Availability", "Admin"])
 if page == "Admin":
