@@ -155,72 +155,10 @@ def admin_page():
     st.dataframe(df, use_container_width=True, hide_index=True)
 
 def student_page():
-    # Compact header and summary area without clipping the title.
-    st.markdown("""
-    <style>
-    /* Reduce the top whitespace of this Streamlit page */
-    .block-container {
-        padding-top: 1rem !important;
-        padding-bottom: .75rem !important;
-    }
-
-    /* Target Streamlit's title element, not every h1 globally */
-    [data-testid="stTitle"] {
-        padding-top: 0 !important;
-        margin-top: 0 !important;
-        margin-bottom: .2rem !important;
-    }
-    [data-testid="stTitle"] h1 {
-        font-size: 1.65rem !important;
-        line-height: 1.25 !important;
-        margin: 0 !important;
-        padding: 0 !important;
-    }
-
-    [data-testid="stCaptionContainer"] {
-        margin-top: 0 !important;
-        margin-bottom: .25rem !important;
-    }
-
-    [data-testid="stButton"] button {
-        min-height: 2.1rem !important;
-        padding: .3rem .7rem !important;
-    }
-
-    [data-testid="stHorizontalBlock"] {
-        gap: .65rem !important;
-    }
-
-    [data-testid="stMetric"] {
-        padding: 0 !important;
-        margin: 0 !important;
-    }
-    [data-testid="stMetricLabel"] {
-        font-size: .78rem !important;
-        margin-bottom: 0 !important;
-    }
-    [data-testid="stMetricValue"] {
-        font-size: 1.35rem !important;
-        line-height: 1.1 !important;
-    }
-
-    @media(max-width:600px) {
-        .block-container {
-            padding-top: .55rem !important;
-            padding-left: .65rem !important;
-            padding-right: .65rem !important;
-        }
-        [data-testid="stTitle"] h1 {
-            font-size: 1.25rem !important;
-        }
-        [data-testid="stMetricValue"] {
-            font-size: 1.15rem !important;
-        }
-    }
-    </style>
-    """, unsafe_allow_html=True)
     st.title("📚 Library Seat Availability")
     st.caption("Green = available · Red = occupied · Gray = blocked")
+    if st.button("Refresh availability"):
+        st.rerun()
     try:
         initialize_seats()
         seats = get_seats()
@@ -234,93 +172,94 @@ def student_page():
     available = sum(1 for n in range(1, 68) if status_map.get(n, "Available") == "Available")
     occupied = sum(1 for s in seats if s["status"] == "Occupied")
     blocked = sum(1 for s in seats if s["status"] == "Blocked")
-    c1, c2, c3, c4 = st.columns(4)
+    c1, c2, c3 = st.columns(3)
     c1.metric("Available", available)
     c2.metric("Occupied", occupied)
     c3.metric("Blocked", blocked)
-    with c4:
-        st.markdown('<div style="height:1.65rem"></div>', unsafe_allow_html=True)
-        if st.button("Refresh availability", use_container_width=True):
-            st.rerun()
 
-    # Simple serial-number seat grid: 1 to 67.
+    # Actual room layout from the user's updated drawing (67 seats).
+    # Grid coordinates follow the spreadsheet: 15 columns x 12 rows.
     st.markdown("""
     <style>
-    .seat-list-grid {
-        display:grid;
-        grid-template-columns:repeat(15, minmax(0, 1fr));
-        gap:8px;
-        width:100%;
-        box-sizing:border-box;
-        margin:8px 0 16px;
-    }
-    .seat-card {
-        min-height:78px;
-        display:flex;
-        flex-direction:column;
-        align-items:center;
-        justify-content:center;
-        gap:5px;
-        padding:7px 5px;
-        border-radius:10px;
-        color:#fff;
-        text-align:center;
-        box-sizing:border-box;
-        overflow:hidden;
-        border:1px solid rgba(255,255,255,.35);
-        box-shadow:0 2px 5px rgba(15,23,42,.16);
-    }
-    .seat-card.available {background:#16a34a;}
-    .seat-card.occupied {background:#dc2626;}
-    .seat-card.blocked {background:#64748b;}
-    .seat-card-number {font-size:17px; font-weight:900; line-height:1;}
-    .seat-card-name {
-        font-size:11px;
-        font-weight:600;
-        line-height:1.15;
-        width:100%;
-        overflow-wrap:anywhere;
-        display:-webkit-box;
-        -webkit-box-orient:vertical;
-        -webkit-line-clamp:2;
-        overflow:hidden;
-    }
-    @media(max-width:900px) {
-        .seat-list-grid {grid-template-columns:repeat(5, minmax(0, 1fr)); gap:7px;}
-        .seat-card {min-height:76px;}
-    }
-    @media(max-width:600px) {
-        .seat-list-grid {grid-template-columns:repeat(4, minmax(0, 1fr)); gap:6px;}
-        .seat-card {min-height:72px; padding:6px 3px; border-radius:9px;}
-        .seat-card-number {font-size:16px;}
-        .seat-card-name {font-size:10px;}
-    }
+    .room-scroll {width:100%; overflow-x:auto; padding:6px 2px 12px;}
+    .room-map {display:grid; grid-template-columns:repeat(15,minmax(34px,1fr));
+       grid-template-rows:repeat(16,38px); gap:4px; min-width:590px;
+       position:relative; padding:8px; border:1px solid #dbe3ea; border-radius:14px;
+       background:#f8fafc;}
+    .room-seat {display:flex; flex-direction:column; align-items:center; justify-content:center;
+       gap:1px; border-radius:7px; color:white; font-weight:700; font-size:13px;
+       line-height:1.05; padding:2px 3px; min-width:0; overflow:hidden;
+       box-shadow:0 1px 2px rgba(15,23,42,.12);}
+    .seat-number {font-size:13px; font-weight:800;}
+    .seat-name {font-size:10px; font-weight:600; line-height:1.05;
+       text-align:center; max-width:100%; overflow-wrap:anywhere; white-space:normal;}
+    .available {background:#16a34a;}
+    .occupied {background:#dc2626;}
+    .blocked {background:#64748b;}
+    .room-entrance {grid-column:14; grid-row:14 / span 3; display:flex;
+       align-items:center; justify-content:center; font-size:14px; font-weight:900;
+       line-height:1.1; letter-spacing:.6px; writing-mode:vertical-rl;
+       transform:rotate(180deg); color:#075985; background:#dbeafe;
+       border:2px solid #60a5fa; border-radius:8px; padding:6px;
+       width:44px; max-width:44px; justify-self:center; align-self:stretch;}
+    .room-front {grid-column:1 / -1; grid-row:1; text-align:center;
+       font-size:11px; color:#475569; font-weight:600; align-self:center;}
+    @media(max-width:600px){.room-map{grid-template-rows:repeat(16,34px);gap:3px}}
     </style>
     """, unsafe_allow_html=True)
 
-    html = ['<div class="seat-list-grid">']
-    for n in range(1, 68):
+    # Spreadsheet seat positions, represented as (seat number, grid column, grid row).
+    # Columns/rows are 1-based. The aisle/entrance gap is intentionally compact.
+    seat_positions = [
+        # Top block: 1-15, then 30-16
+        *[(n, n, 2) for n in range(1, 16)],
+        *[(31 - n, n, 3) for n in range(1, 16)],
+
+        # Seats 31-33 and 34-36
+        (31, 3, 5), (32, 4, 5), (33, 5, 5),
+        (34, 8, 5), (35, 9, 5), (36, 10, 5),
+
+        # Right-side vertical seats
+        (67, 15, 6), (66, 15, 7), (65, 15, 8),
+
+        # Upper middle block
+        (44, 3, 9), (43, 4, 9), (42, 5, 9),
+        (41, 8, 9), (40, 9, 9), (39, 10, 9),
+        (38, 11, 9), (37, 12, 9),
+
+        # Row below: 51 through 45, left to right
+        (51, 1, 10), (50, 2, 10), (49, 3, 10),
+        (48, 4, 10), (47, 5, 10), (46, 6, 10), (45, 7, 10),
+
+        # Bottom block: 52-56 and 62-64
+        (52, 1, 13), (53, 2, 13), (54, 3, 13),
+        (55, 4, 13), (56, 5, 13),
+        (62, 6, 13), (63, 7, 13), (64, 8, 13),
+
+        # Bottom row: 61-57, left to right
+        (61, 1, 14), (60, 2, 14), (59, 3, 14),
+        (58, 4, 14), (57, 5, 14),
+    ]
+    html = ['<div class="room-scroll"><div class="room-map">']
+    html.append('<div class="room-front">FRONT / BOARD</div>')
+    for n, col, row in seat_positions:
         status = status_map.get(n, "Available")
         css = {"Available": "available", "Occupied": "occupied", "Blocked": "blocked"}.get(status, "available")
         label = {"Available": "Available", "Occupied": "Occupied", "Blocked": "Blocked"}.get(status, "Available")
         student_name = str(assignment_map.get(n, "") or "").strip()
         safe_name = html_lib.escape(student_name)
-        seat_content = f'<span class="seat-card-number">{n:02d}</span>'
+        seat_content = f'<span class="seat-number">{n:02d}</span>'
         if status == "Occupied" and safe_name:
-            seat_content += f'<span class="seat-card-name">{safe_name}</span>'
+            seat_content += f'<span class="seat-name">{safe_name}</span>'
         html.append(
-            f'<div class="seat-card {css}" title="Seat {n:02d} — {label}">'
-            f'{seat_content}</div>'
+            f'<div class="room-seat {css}" style="grid-column:{col};grid-row:{row}" '
+            f'title="Seat {n:02d} — {label}">{seat_content}</div>'
         )
-    html.append("</div>")
+    html.append('<div class="room-entrance">ENTRANCE</div>')
+    html.append("</div></div>")
     st.markdown("".join(html), unsafe_allow_html=True)
 
     st.caption("Occupied seats display the assigned student name. These names are visible to anyone viewing this page.")
-
-    # Show the actual physical layout of the Abhyasika at the bottom of the public page.
-    st.subheader("Actual Abhyasika Layout")
-    st.image("abhyasika_actual_layout.png", caption="Actual seating layout of Dnyansagar Abhyasika", use_container_width=True)
-
 
 st.sidebar.title("Library")
 page = st.sidebar.radio("Open page", ["Seat Availability", "Admin"])
