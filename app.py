@@ -239,13 +239,24 @@ def student_page():
     .available {background:#16a34a;}
     .occupied {background:#dc2626;}
     .blocked {background:#64748b;}
-    .room-entrance {grid-column:16; grid-row:8 / span 7; display:flex;
+    .room-area {display:flex; align-items:flex-end; justify-content:center;
+        text-align:center; font-size:12px; font-weight:700; line-height:1.15;
+        padding:8px 4px; box-sizing:border-box; min-width:0; overflow:hidden;}
+    .ladies-section-label {grid-column:1 / span 5; grid-row:11;
+        display:flex; align-items:center; justify-content:center;
+        background:#fce5d6; color:#111827; font-size:13px; font-weight:700;
+        text-align:center; border-radius:4px;}
+    .ladies-toilet {grid-column:11 / span 2; grid-row:10 / span 3;
+        background:#176785; color:white; border-radius:2px;align-items:center; justify-content:center;}
+    .gents-toilet {grid-column:13 / span 2; grid-row:10 / span 3;
+        background:#fff000; color:#111827; border-radius:2px;align-items:center; justify-content:center;}
+    .room-entrance {grid-column:15 / span 2; grid-row:10 / span 3; display:flex;
        align-items:center; justify-content:center; font-size:14px; font-weight:900;
-       line-height:1.1; letter-spacing:.6px; writing-mode:vertical-rl;
+       line-height:1.0; letter-spacing:.5px; writing-mode:vertical-rl;
        color:#075985; background:#dbeafe;
-       border:2px solid #60a5fa; border-radius:8px; padding:6px;
-       width:44px; max-width:44px; justify-self:center; align-self:stretch;}
-    .room-entrance span {font-size:13px; letter-spacing:2px;}
+       border:2px solid #60a5fa; border-radius:8px; padding:3px;
+       width:32px; max-width:32px; justify-self:center; align-self:stretch;}
+    .room-entrance span {font-size:12px; letter-spacing:1.5px;}
     .room-front {grid-column:1 / -1; grid-row:1; text-align:center;
        font-size:11px; color:#475569; font-weight:600; align-self:center;}
     @media(max-width:600px){.room-map{grid-template-rows:repeat(16,56px);gap:5px}}
@@ -302,6 +313,10 @@ def student_page():
             f'<div class="room-seat {css}" style="grid-column:{col};grid-row:{row}" '
             f'title="Seat {n:02d} — {label}">{seat_content}</div>'
         )
+    # Facility areas positioned to match the user's marked room plan.
+    html.append('<div class="ladies-section-label">LADIES SECTION</div>')
+    html.append('<div class="room-area ladies-toilet">LADIES TOILET</div>')
+    html.append('<div class="room-area gents-toilet">GENTS TOILET</div>')
     html.append('<div class="room-entrance">↑<span>ENTER</span></div>')
     html.append("</div></div>")
     st.markdown("".join(html), unsafe_allow_html=True)
