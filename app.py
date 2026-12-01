@@ -224,16 +224,16 @@ def student_page():
     st.markdown("""
     <style>
     .room-scroll {width:100%; overflow-x:auto; padding:6px 2px 12px;}
-    .room-map {display:grid; grid-template-columns:repeat(19,minmax(56px,1fr));
-       grid-template-rows:repeat(16,62px); gap:6px; min-width:1180px;
+    .room-map {display:grid; grid-template-columns:repeat(16,minmax(56px,1fr));
+       grid-template-rows:repeat(13,62px); gap:6px; min-width:1180px;
        position:relative; padding:8px; border:1px solid #dbe3ea; border-radius:14px;
        background:#f8fafc;}
     .room-seat {display:flex; flex-direction:column; align-items:center; justify-content:center;
        gap:2px; border-radius:7px; color:white; font-weight:700; font-size:13px;
-       line-height:1.08; padding:4px 5px; min-width:0; overflow:hidden;
+       line-height:0.5; padding:4px 5px; min-width:0; overflow:hidden;
        box-shadow:0 1px 2px rgba(15,23,42,.12);}
-    .seat-number {font-size:13px; font-weight:800;}
-    .seat-name {font-size:10px; font-weight:600; line-height:1.12;
+    .seat-number {font-size:11px; font-weight:800;}
+    .seat-name {font-size:09px; font-weight:600; line-height:1.12;
        text-align:center; width:100%; max-width:100%; overflow-wrap:anywhere;
        word-break:normal; white-space:normal;}
     .available {background:#16a34a;}
@@ -242,15 +242,15 @@ def student_page():
     .room-area {display:flex; align-items:flex-end; justify-content:center;
         text-align:center; font-size:12px; font-weight:700; line-height:1.15;
         padding:8px 4px; box-sizing:border-box; min-width:0; overflow:hidden;}
-    .ladies-section-label {grid-column:1 / span 5; grid-row:11;
+    .ladies-section-label {grid-column:1 / span 5; grid-row:9;
         display:flex; align-items:center; justify-content:center;
         background:#fce5d6; color:#111827; font-size:13px; font-weight:700;
         text-align:center; border-radius:4px;}
-    .ladies-toilet {grid-column:11 / span 2; grid-row:10 / span 3;
-        background:#176785; color:white; border-radius:2px;align-items:center; justify-content:center;}
-    .gents-toilet {grid-column:13 / span 2; grid-row:10 / span 3;
-        background:#fff000; color:#111827; border-radius:2px;align-items:center; justify-content:center;}
-    .room-entrance {grid-column:15 / span 2; grid-row:10 / span 3; display:flex;
+    .ladies-toilet {grid-column:11 / span 1; grid-row:9 / span 2;
+        background:#F23DBD; color:white; border-radius:2px;align-items:center; justify-content:center;}
+    .gents-toilet {grid-column:12 / span 1; grid-row:9 / span 2;
+        background:#53DDF5; color:#111827; border-radius:2px;align-items:center; justify-content:center;}
+    .room-entrance {grid-column:13; grid-row:9 / span 3; display:flex;
        align-items:center; justify-content:center; font-size:14px; font-weight:900;
        line-height:1.0; letter-spacing:.5px; writing-mode:vertical-rl;
        color:#075985; background:#dbeafe;
@@ -267,36 +267,36 @@ def student_page():
     # Columns/rows are 1-based. The aisle/entrance gap is intentionally compact.
     seat_positions = [
         # Row 2: seats 1-15 from left to right.
-        *[(n, n + 2, 2) for n in range(1, 16)],
+        *[(n, n + 1, 2) for n in range(1, 16)],
 
         # Row 3: seats 30-16 from left to right.
-        *[(31 - n, n + 2, 3) for n in range(1, 16)],
+        *[(31 - n, n + 1, 3) for n in range(1, 16)],
 
         # Row 5: 31-33, 34-36, and seat 65 on the right.
         (31, 5, 5), (32, 6, 5), (33, 7, 5),
-        (34, 9, 5), (35, 10, 5), (36, 11, 5),
-        (65, 13, 5),
+        (34, 8, 5), (35, 9, 5), (36, 10, 5),
+        (65, 11, 5),
 
         # Far-right vertical block, top to bottom.
-        (66, 17, 6), (67, 17, 7), (68, 17, 8),
+        (66, 16, 5), (67, 16, 6), (68, 16, 7),
 
         # Row 8: 44-42, then 41-37, with seat 68 at far right.
-        (44, 5, 8), (43, 6, 8), (42, 7, 8),
-        (41, 9, 8), (40, 10, 8), (39, 11, 8),
-        (38, 12, 8), (37, 13, 8),
+        (44, 5, 7), (43, 6, 7), (42, 7, 7),
+        (41, 8, 7), (40, 9, 7), (39, 10, 7),
+        (38, 11, 7), (37, 12, 7),
 
         # Row 9: seats 51-45 from left to right.
-        (51, 1, 9), (50, 2, 9), (49, 3, 9),
-        (48, 4, 9), (47, 5, 9), (46, 6, 9), (45, 7, 9),
+        (51, 1, 8), (50, 2, 8), (49, 3, 8),
+        (48, 4, 8), (47, 5, 8), (46, 6, 8), (45, 7, 8),
 
         # Row 12: seats 52-56 and 62-64.
-        (52, 1, 12), (53, 2, 12), (54, 3, 12),
-        (55, 4, 12), (56, 5, 12),
-        (62, 8, 12), (63, 9, 12), (64, 10, 12),
+        (52, 1, 10), (53, 2, 10), (54, 3, 10),
+        (55, 4, 10), (56, 5, 10),
+        (62, 8, 10), (63, 9, 10), (64, 10, 10),
 
         # Row 13: seats 57-61 from left to right.
-        (57, 1, 13), (58, 2, 13), (59, 3, 13),
-        (60, 4, 13), (61, 5, 13),
+        (57, 1, 11), (58, 2, 11), (59, 3, 11),
+        (60, 4, 11), (61, 5, 11),
     ]
     html = ['<div class="room-scroll"><div class="room-map">']
     html.append('<div class="room-front">FRONT / BOARD</div>')
