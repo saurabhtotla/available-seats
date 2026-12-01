@@ -155,10 +155,72 @@ def admin_page():
     st.dataframe(df, use_container_width=True, hide_index=True)
 
 def student_page():
+    # Compact header and summary area without clipping the title.
+    st.markdown("""
+    <style>
+    /* Reduce the top whitespace of this Streamlit page */
+    .block-container {
+        padding-top: 1rem !important;
+        padding-bottom: .75rem !important;
+    }
+
+    /* Target Streamlit's title element, not every h1 globally */
+    [data-testid="stTitle"] {
+        padding-top: 0 !important;
+        margin-top: 0 !important;
+        margin-bottom: .2rem !important;
+    }
+    [data-testid="stTitle"] h1 {
+        font-size: 1.65rem !important;
+        line-height: 1.25 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+    }
+
+    [data-testid="stCaptionContainer"] {
+        margin-top: 0 !important;
+        margin-bottom: .25rem !important;
+    }
+
+    [data-testid="stButton"] button {
+        min-height: 2.1rem !important;
+        padding: .3rem .7rem !important;
+    }
+
+    [data-testid="stHorizontalBlock"] {
+        gap: .65rem !important;
+    }
+
+    [data-testid="stMetric"] {
+        padding: 0 !important;
+        margin: 0 !important;
+    }
+    [data-testid="stMetricLabel"] {
+        font-size: .78rem !important;
+        margin-bottom: 0 !important;
+    }
+    [data-testid="stMetricValue"] {
+        font-size: 1.35rem !important;
+        line-height: 1.1 !important;
+    }
+
+    @media(max-width:600px) {
+        .block-container {
+            padding-top: .55rem !important;
+            padding-left: .65rem !important;
+            padding-right: .65rem !important;
+        }
+        [data-testid="stTitle"] h1 {
+            font-size: 1.25rem !important;
+        }
+        [data-testid="stMetricValue"] {
+            font-size: 1.15rem !important;
+        }
+    }
+    </style>
+    """, unsafe_allow_html=True)
     st.title("📚 Library Seat Availability")
     st.caption("Green = available · Red = occupied · Gray = blocked")
-    if st.button("Refresh availability"):
-        st.rerun()
     try:
         initialize_seats()
         seats = get_seats()
@@ -172,17 +234,21 @@ def student_page():
     available = sum(1 for n in range(1, 68) if status_map.get(n, "Available") == "Available")
     occupied = sum(1 for s in seats if s["status"] == "Occupied")
     blocked = sum(1 for s in seats if s["status"] == "Blocked")
-    c1, c2, c3 = st.columns(3)
+    c1, c2, c3, c4 = st.columns(4)
     c1.metric("Available", available)
     c2.metric("Occupied", occupied)
     c3.metric("Blocked", blocked)
+    with c4:
+        st.markdown('<div style="height:1.65rem"></div>', unsafe_allow_html=True)
+        if st.button("Refresh availability", use_container_width=True):
+            st.rerun()
 
     # Simple serial-number seat grid: 1 to 67.
     st.markdown("""
     <style>
     .seat-list-grid {
         display:grid;
-        grid-template-columns:repeat(7, minmax(0, 1fr));
+        grid-template-columns:repeat(15, minmax(0, 1fr));
         gap:8px;
         width:100%;
         box-sizing:border-box;
@@ -250,7 +316,6 @@ def student_page():
     st.markdown("".join(html), unsafe_allow_html=True)
 
     st.caption("Occupied seats display the assigned student name. These names are visible to anyone viewing this page.")
-    st.caption("If your seat is blocked or any other issue, please contact the library administrator 9270581050.")
 
 st.sidebar.title("Library")
 page = st.sidebar.radio("Open page", ["Seat Availability", "Admin"])
