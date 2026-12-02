@@ -205,8 +205,9 @@ def student_page():
         initialize_seats()
         seats = get_seats()
         assignments = get_assignments()
-    except Exception:
+    except Exception as e:
         st.error("Seat availability is temporarily unavailable. Please try again.")
+        st.exception(e)
         return
 
     status_map = {int(s["seat_number"]): s["status"] for s in seats}
@@ -225,7 +226,7 @@ def student_page():
     <style>
     .room-scroll {width:100%; overflow-x:auto; padding:6px 2px 12px;}
     .room-map {display:grid; grid-template-columns:repeat(16,minmax(56px,1fr));
-       grid-template-rows:repeat(13,62px); gap:6px; min-width:1180px;
+       grid-template-rows:repeat(11,62px); gap:6px; min-width:1180px;
        position:relative; padding:8px; border:1px solid #dbe3ea; border-radius:14px;
        background:#f8fafc;}
     .room-seat {display:flex; flex-direction:column; align-items:center; justify-content:center;
@@ -282,8 +283,8 @@ def student_page():
 
         # Row 8: 44-42, then 41-37, with seat 68 at far right.
         (44, 5, 7), (43, 6, 7), (42, 7, 7),
-        (41, 8, 7), (40, 9, 7), (39, 10, 7),
-        (38, 11, 7), (37, 12, 7),
+        (41, 9, 7), (40, 10, 7), (39, 11, 7),
+        (38, 12, 7), (37, 13, 7),
 
         # Row 9: seats 51-45 from left to right.
         (51, 1, 8), (50, 2, 8), (49, 3, 8),
