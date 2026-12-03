@@ -59,7 +59,13 @@ def get_assignments():
 
 def get_student_master():
     # Names are synced daily from the other student application.
-    result = db.table("student_master").select("student_id,student_name").order("student_name").execute()
+    result = (
+        db.table("student_details")
+        .select("id,student_name")
+        .eq("isActive", 1)
+        .order("student_name")
+        .execute()
+    )
     return result.data or []
 
 def save_seat(seat_number: int, status: str, student_name: str):
