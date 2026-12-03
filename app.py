@@ -51,7 +51,11 @@ def send_issue_email(student_name: str, seat_number: str, description: str):
 
 def get_seats():
     result = db.table("seat_status").select("seat_number,status").lte("seat_number", 68).order("seat_number").execute()
-    return result.data or []
+    rows = result.data or []
+    # Normalise case/whitespace so values like "occupied" or " BLOCKED " still match.
+    for row in rows:
+        row["status"] = str(row.get("status") or "Available").strip().capitalize()
+    return rows
 
 def get_assignments():
     result = db.table("seat_assignments").select("seat_number,student_name").lte("seat_number", 68).order("seat_number").execute()
