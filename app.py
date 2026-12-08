@@ -16,6 +16,11 @@ def get_supabase() -> Client:
 
 db = get_supabase()
 
+# Table names can be overridden in secrets.toml under [tables], e.g. to point at test copies.
+_tables = st.secrets.get("tables", {})
+SEAT_STATUS_TABLE = _tables.get("seat_status", "seat_status")
+SEAT_ASSIGNMENTS_TABLE = _tables.get("seat_assignments", "seat_assignments")
+
 
 def send_issue_email(student_name: str, seat_number: str, description: str):
     """Send a student's issue to the configured library admin email."""
@@ -50,16 +55,67 @@ def send_issue_email(student_name: str, seat_number: str, description: str):
         smtp.send_message(message)
 
 def get_seats():
-    result = db.table("seat_status").select("seat_number,status").lte("seat_number", 68).order("seat_number").execute()
+    result = db.table(SEAT_STATUS_TABLE).select("seat_number,status").lte("seat_number", 68).order("seat_number").execute()
     rows = result.data or []
     # Normalise case/whitespace so values like "occupied" or " BLOCKED " still match.
     for row in rows:
         row["status"] = str(row.get("status") or "Available").strip().capitalize()
     return rows
 
+SHIFTS = ["Full day", "First half", "Second half"]
+HALVES = ["First half", "Second half"]
+STATUS_ORDER = ["Available", "Half occupied", "Occupied", "Blocked"]
+
 def get_assignments():
-    result = db.table("seat_assignments").select("seat_number,student_name").lte("seat_number", 68).order("seat_number").execute()
+    result = (
+        db.table(SEAT_ASSIGNMENTS_TABLE)
+        .select("seat_number,student_name,shift")
+        .lte("seat_number", 68)
+        .order("seat_number")
+        .execute()
+    )
     return result.data or []
+
+def build_seat_states(seats, assignments):
+    """Combine seat_status and seat_assignments into one state per seat.
+
+    Each state has: status (one of STATUS_ORDER), shifts ({shift: name} as booked),
+    full (full-day name), first / second (who sits in each half, full-day included).
+    """
+    status_map = {int(s["seat_number"]): s["status"] for s in seats}
+    shift_map = {}
+    for a in assignments:
+        name = str(a.get("student_name") or "").strip()
+        if name:
+            shift = a.get("shift") or "Full day"
+            shift_map.setdefault(int(a["seat_number"]), {})[shift] = name
+
+    states = {}
+    for n in range(1, 69):
+        shifts = shift_map.get(n, {})
+        full = shifts.get("Full day", "")
+        first = full or shifts.get("First half", "")
+        second = full or shifts.get("Second half", "")
+        raw_status = status_map.get(n, "Available")
+        if raw_status == "Blocked":
+            status = "Blocked"
+        elif full or (first and second):
+            status = "Occupied"
+        elif first or second:
+            status = "Half occupied"
+        elif raw_status == "Occupied":
+            # Older rows marked occupied without a named student count as full day.
+            status = "Occupied"
+        else:
+            status = "Available"
+        states[n] = {"status": status, "shifts": shifts, "full": full, "first": first, "second": second}
+    return states
+
+def count_states(states):
+    counts = {s: 0 for s in STATUS_ORDER}
+    for state in states.values():
+        counts[state["status"]] += 1
+    return counts
 
 def get_student_master():
     # Names are synced daily from the other student application.
@@ -72,26 +128,88 @@ def get_student_master():
     )
     return result.data or []
 
-def save_seat(seat_number: int, status: str, student_name: str):
-    # Public table contains status only. Names are stored separately.
-    db.table("seat_status").upsert(
+def get_seat_shifts(seat_number: int) -> dict:
+    rows = (
+        db.table(SEAT_ASSIGNMENTS_TABLE)
+        .select("shift,student_name")
+        .eq("seat_number", seat_number)
+        .execute()
+        .data
+        or []
+    )
+    return {(r.get("shift") or "Full day"): r["student_name"] for r in rows}
+
+def sync_seat_status(seat_number: int, blocked: bool = False):
+    """Write the seat's overall status to seat_status, based on its bookings."""
+    if blocked:
+        status = "Blocked"
+    else:
+        shifts = get_seat_shifts(seat_number)
+        if "Full day" in shifts or all(h in shifts for h in HALVES):
+            status = "Occupied"
+        elif shifts:
+            status = "Half occupied"
+        else:
+            status = "Available"
+    db.table(SEAT_STATUS_TABLE).upsert(
         {"seat_number": seat_number, "status": status},
         on_conflict="seat_number"
     ).execute()
 
-    if status == "Occupied" and student_name.strip():
-        db.table("seat_assignments").upsert(
-            {"seat_number": seat_number, "student_name": student_name.strip()},
-            on_conflict="seat_number"
-        ).execute()
+def assign_shift(seat_number: int, shift: str, student_name: str):
+    """Book a student for one shift of a seat. Returns an error message, or None on success."""
+    shifts = get_seat_shifts(seat_number)
+    if shift == "Full day":
+        taken = [f"{h}: {shifts[h]}" for h in HALVES if h in shifts]
+        if taken:
+            return (
+                "This seat has half-day bookings (" + ", ".join(taken) + "). "
+                "To clear one: choose that shift, empty the student name, and click Save changes."
+            )
+    elif "Full day" in shifts:
+        return (
+            f"This seat is booked for the full day by {shifts['Full day']}. "
+            "To clear it: choose Shift = Full day, empty the student name, and click Save changes."
+        )
+
+    db.table(SEAT_ASSIGNMENTS_TABLE).upsert(
+        {"seat_number": seat_number, "shift": shift, "student_name": student_name.strip()},
+        on_conflict="seat_number,shift"
+    ).execute()
+    sync_seat_status(seat_number)
+    return None
+
+def clear_shift(seat_number: int, shift: str):
+    db.table(SEAT_ASSIGNMENTS_TABLE).delete().eq("seat_number", seat_number).eq("shift", shift).execute()
+    sync_seat_status(seat_number)
+
+def set_seat_blocked(seat_number: int, blocked: bool, clear_bookings: bool = False):
+    if blocked and get_seat_shifts(seat_number):
+        if not clear_bookings:
+            return "Remove all students from this seat before blocking it."
+        db.table(SEAT_ASSIGNMENTS_TABLE).delete().eq("seat_number", seat_number).execute()
+    sync_seat_status(seat_number, blocked=blocked)
+    return None
+
+def run_admin_action(action, success_message: str):
+    """Run a save action, show its error, or rerun with a success message."""
+    try:
+        error = action()
+    except Exception as e:
+        st.error("Could not update the seat.")
+        st.exception(e)
+        return
+    if error:
+        st.error(error)
     else:
-        db.table("seat_assignments").delete().eq("seat_number", seat_number).execute()
+        st.session_state.admin_flash = success_message
+        st.rerun()
 
 def initialize_seats():
     existing = {int(x["seat_number"]) for x in get_seats()}
     missing = [n for n in range(1, 69) if n not in existing]
     if missing:
-        db.table("seat_status").insert(
+        db.table(SEAT_STATUS_TABLE).insert(
             [{"seat_number": n, "status": "Available"} for n in missing]
         ).execute()
 
@@ -128,87 +246,115 @@ def admin_page():
         st.exception(e)
         return
 
-    assignment_map = {int(a["seat_number"]): a["student_name"] for a in assignments}
-    status_map = {int(s["seat_number"]): s["status"] for s in seats}
+    flash = st.session_state.pop("admin_flash", None)
+    if flash:
+        st.success(flash)
 
-    occupied = sum(1 for s in seats if s["status"] == "Occupied")
-    blocked = sum(1 for s in seats if s["status"] == "Blocked")
-    available = 68 - occupied - blocked
-    m1, m2, m3 = st.columns(3)
-    m1.metric("Available", available)
-    m2.metric("Occupied", occupied)
-    m3.metric("Blocked", blocked)
+    states = build_seat_states(seats, assignments)
+    counts = count_states(states)
+    for column, label in zip(st.columns(len(STATUS_ORDER)), STATUS_ORDER):
+        column.metric(label, counts[label])
 
     st.subheader("Update a seat")
 
-    # Keep the seat selector outside the form so the page reruns immediately
-    # when the admin chooses a different seat.
+    # Keep the seat and shift selectors outside the form so the page reruns
+    # immediately and pre-fills the student booked for that seat and shift.
     seat_no = st.selectbox("Seat number", list(range(1, 69)), key="admin_selected_seat")
-    current_status = status_map.get(seat_no, "Available")
-    current_name = assignment_map.get(seat_no, "")
+    state = states[seat_no]
 
-    status_options = ["Available", "Occupied", "Blocked"]
-    student_names = sorted({
-        str(row.get("student_name", "")).strip()
-        for row in student_master
-        if str(row.get("student_name", "")).strip()
-    }, key=str.casefold)
-
-    student_options = [""]
-    if current_name and current_name not in student_names:
-        student_options.append(current_name)
-    student_options.extend(name for name in student_names if name not in student_options)
-
-    # Unique widget keys per seat prevent one seat's selection from affecting another.
-    with st.form(f"update_seat_form_{seat_no}"):
-        selected_status = st.selectbox(
-            "Seat status",
-            status_options,
-            index=status_options.index(current_status) if current_status in status_options else 0,
-            key=f"seat_status_{seat_no}",
-        )
-        current_name_index = student_options.index(current_name) if current_name in student_options else 0
-        student_name = st.selectbox(
-            "Student name (from synced student list)",
-            options=student_options,
-            index=current_name_index,
-            key=f"seat_student_{seat_no}",
-            help="Start typing a student name to search the daily-synced student_master list. Leave blank for no student.",
-        )
-        save_clicked = st.form_submit_button("Save changes", type="primary")
-
-    if save_clicked:
-        if selected_status == "Occupied" and not student_name.strip():
-            st.error("Enter the student name for an occupied seat.")
+    if state["status"] == "Blocked":
+        st.info(f"Seat {seat_no:02d} is blocked.")
+        if st.button("Unblock seat", key=f"unblock_{seat_no}"):
+            run_admin_action(lambda: set_seat_blocked(seat_no, False), f"Seat {seat_no:02d} unblocked.")
+    else:
+        if state["full"]:
+            st.markdown(f"**Current booking:** Full day — {state['full']}")
         else:
-            try:
-                save_seat(seat_no, selected_status, student_name)
-                st.success(f"Seat {seat_no:02d} updated.")
-                st.rerun()
-            except Exception as e:
-                st.error("Could not update the seat.")
-                st.exception(e)
+            st.markdown(
+                f"**Current booking:** First half — {state['first'] or 'free'} · "
+                f"Second half — {state['second'] or 'free'}"
+            )
+
+        shift = st.selectbox("Shift", SHIFTS, key=f"seat_shift_{seat_no}")
+        current_name = state["shifts"].get(shift, "")
+
+        student_names = sorted({
+            str(row.get("student_name", "")).strip()
+            for row in student_master
+            if str(row.get("student_name", "")).strip()
+        }, key=str.casefold)
+        student_options = [""]
+        if current_name and current_name not in student_names:
+            student_options.append(current_name)
+        student_options.extend(name for name in student_names if name not in student_options)
+
+        # Unique widget keys per seat and shift keep selections independent.
+        with st.form(f"update_seat_form_{seat_no}_{shift}"):
+            student_name = st.selectbox(
+                "Student name (from synced student list)",
+                options=student_options,
+                index=student_options.index(current_name) if current_name in student_options else 0,
+                key=f"seat_student_{seat_no}_{shift}",
+                help="Start typing to search active students. Leave blank to free this shift.",
+            )
+            save_clicked = st.form_submit_button("Save changes", type="primary")
+
+        if save_clicked:
+            if student_name.strip():
+                run_admin_action(
+                    lambda: assign_shift(seat_no, shift, student_name),
+                    f"Seat {seat_no:02d} ({shift}) assigned to {student_name.strip()}.",
+                )
+            elif current_name:
+                run_admin_action(
+                    lambda: clear_shift(seat_no, shift),
+                    f"Seat {seat_no:02d} ({shift}) is now free.",
+                )
+            else:
+                st.info("Nothing to change: this shift is already free.")
+
+        st.markdown("**Block this seat**")
+        booked = state["shifts"]
+        confirm_clear = False
+        if booked:
+            booked_text = ", ".join(f"{shift}: {name}" for shift, name in booked.items())
+            st.warning(f"Seat {seat_no:02d} has bookings ({booked_text}). Blocking will remove them.")
+            confirm_clear = st.checkbox(
+                "Remove these bookings and block the seat",
+                key=f"confirm_block_{seat_no}",
+            )
+        if st.button("Block seat", key=f"block_{seat_no}", disabled=bool(booked) and not confirm_clear):
+            run_admin_action(
+                lambda: set_seat_blocked(seat_no, True, clear_bookings=confirm_clear),
+                f"Seat {seat_no:02d} blocked.",
+            )
 
     st.subheader("All seats (admin view)")
     rows = []
     for n in range(1, 69):
+        s = states[n]
         rows.append({
             "Seat": f"{n:02d}",
-            "Status": status_map.get(n, "Available"),
-            "Student": assignment_map.get(n, "")
+            "Status": s["status"],
+            "Full day": s["shifts"].get("Full day", ""),
+            "First half": s["shifts"].get("First half", ""),
+            "Second half": s["shifts"].get("Second half", ""),
         })
     df = pd.DataFrame(rows)
     search = st.text_input("Search by student name or seat number")
     if search:
-        df = df[
-            df["Student"].str.contains(search, case=False, na=False)
-            | df["Seat"].str.contains(search, case=False, na=False)
-        ]
+        mask = df["Seat"].str.contains(search, case=False, na=False)
+        for column in SHIFTS:
+            mask |= df[column].str.contains(search, case=False, na=False)
+        df = df[mask]
     st.dataframe(df, use_container_width=True, hide_index=True)
 
 def student_page():
     st.title("📚 Library Seat Availability")
-    st.caption("Green = available · Red = occupied · Gray = blocked")
+    st.caption(
+        "Green = available · Red = occupied · Gray = blocked · "
+        "Split seats: top = first half, bottom = second half"
+    )
     if st.button("Refresh availability"):
         st.rerun()
     try:
@@ -220,15 +366,10 @@ def student_page():
         st.exception(e)
         return
 
-    status_map = {int(s["seat_number"]): s["status"] for s in seats}
-    assignment_map = {int(a["seat_number"]): a["student_name"] for a in assignments}
-    available = sum(1 for n in range(1, 69) if status_map.get(n, "Available") == "Available")
-    occupied = sum(1 for s in seats if s["status"] == "Occupied")
-    blocked = sum(1 for s in seats if s["status"] == "Blocked")
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Available", available)
-    c2.metric("Occupied", occupied)
-    c3.metric("Blocked", blocked)
+    states = build_seat_states(seats, assignments)
+    counts = count_states(states)
+    for column, label in zip(st.columns(len(STATUS_ORDER)), STATUS_ORDER):
+        column.metric(label, counts[label])
 
     # Actual room layout from the user's latest drawing (68 seats).
     # Grid uses 19 columns to preserve the aisle and right-side seat block.
@@ -250,6 +391,12 @@ def student_page():
     .available {background:#16a34a;}
     .occupied {background:#dc2626;}
     .blocked {background:#64748b;}
+    .room-seat.split {padding:0; gap:0; background:none;}
+    .seat-half {flex:1; width:100%; display:flex; align-items:center; justify-content:center;
+       gap:3px; padding:1px 3px; box-sizing:border-box; overflow:hidden; min-height:0;}
+    .seat-half + .seat-half {border-top:1px dashed rgba(255,255,255,.8);}
+    .half-free {background:#16a34a;}
+    .half-taken {background:#dc2626;}
     .room-area {display:flex; align-items:flex-end; justify-content:center;
         text-align:center; font-size:12px; font-weight:700; line-height:1.15;
         padding:8px 4px; box-sizing:border-box; min-width:0; overflow:hidden;}
@@ -312,16 +459,35 @@ def student_page():
     html = ['<div class="room-scroll"><div class="room-map">']
     html.append('<div class="room-front">FRONT / BOARD</div>')
     for n, col, row in seat_positions:
-        status = status_map.get(n, "Available")
-        css = {"Available": "available", "Occupied": "occupied", "Blocked": "blocked"}.get(status, "available")
-        label = {"Available": "Available", "Occupied": "Occupied", "Blocked": "Blocked"}.get(status, "Available")
-        student_name = str(assignment_map.get(n, "") or "").strip()
-        safe_name = html_lib.escape(student_name)
-        seat_content = f'<span class="seat-number">{n:02d}</span>'
-        if status == "Occupied" and safe_name:
-            seat_content += f'<span class="seat-name">{safe_name}</span>'
+        s = states[n]
+        position = f"grid-column:{col};grid-row:{row}"
+        number = f'<span class="seat-number">{n:02d}</span>'
+
+        if s["status"] != "Blocked" and not s["full"] and (s["first"] or s["second"]):
+            # Half-day bookings: split the tile into first half (top) and second half (bottom).
+            halves = []
+            for i, name in enumerate([s["first"], s["second"]]):
+                css = "half-taken" if name else "half-free"
+                text = html_lib.escape(name) if name else "Free"
+                prefix = number if i == 0 else ""
+                halves.append(f'<div class="seat-half {css}">{prefix}<span class="seat-name">{text}</span></div>')
+            title = (
+                f"Seat {n:02d} — First half: {s['first'] or 'free'} · "
+                f"Second half: {s['second'] or 'free'}"
+            )
+            html.append(
+                f'<div class="room-seat split" style="{position}" '
+                f'title="{html_lib.escape(title)}">{"".join(halves)}</div>'
+            )
+            continue
+
+        css = {"Occupied": "occupied", "Blocked": "blocked"}.get(s["status"], "available")
+        seat_content = number
+        if s["full"] and s["status"] == "Occupied":
+            seat_content += f'<span class="seat-name">{html_lib.escape(s["full"])}</span>'
+        label = "Occupied (full day)" if s["status"] == "Occupied" else s["status"]
         html.append(
-            f'<div class="room-seat {css}" style="grid-column:{col};grid-row:{row}" '
+            f'<div class="room-seat {css}" style="{position}" '
             f'title="Seat {n:02d} — {label}">{seat_content}</div>'
         )
     # Facility areas positioned to match the user's marked room plan.
